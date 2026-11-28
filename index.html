@@ -382,30 +382,75 @@
             height: 30px;
         }
 
-        .ko-banner-overlay {
+        /* Banner Besar di Tengah Game Board Pemain */
+        .board-banner-overlay {
             position: absolute;
             inset: 0;
             display: none;
             align-items: center;
             justify-content: center;
             pointer-events: none;
-            z-index: 12;
+            z-index: 15;
             overflow: hidden;
             border-radius: 6px;
-            background: rgba(2, 6, 23, 0.42);
+            background: rgba(2, 6, 23, 0.52);
         }
-        .ko-banner-overlay.active { display: flex; }
-        .ko-banner-ribbon {
+        .board-banner-overlay.active { display: flex; }
+
+        .banner-ribbon-eliminated {
             background: linear-gradient(90deg, #991b1b, #ef4444, #991b1b);
             color: #ffffff;
             font-weight: 900;
-            font-size: clamp(13px, 3vw, 18px);
+            font-size: clamp(14px, 3.4vw, 22px);
             letter-spacing: 2px;
-            padding: 6px 28px;
+            padding: 8px 32px;
             border-top: 2px solid #fecaca;
             border-bottom: 2px solid #fecaca;
-            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.65);
-            transform: rotate(-18deg);
+            box-shadow: 0 8px 22px rgba(0, 0, 0, 0.72);
+            transform: rotate(-16deg);
+            text-transform: uppercase;
+            white-space: nowrap;
+        }
+
+        .banner-ribbon-quitter {
+            background: repeating-linear-gradient(
+                -45deg,
+                #eab308,
+                #eab308 10px,
+                #0f172a 10px,
+                #0f172a 20px
+            );
+            padding: 4px 0;
+            width: 135%;
+            transform: rotate(-16deg);
+            box-shadow: 0 8px 22px rgba(0, 0, 0, 0.75);
+            display: flex;
+            justify-content: center;
+        }
+        .banner-ribbon-quitter-inner {
+            background: #eab308;
+            color: #0f172a;
+            font-weight: 900;
+            font-size: clamp(14px, 3.4vw, 22px);
+            letter-spacing: 2.5px;
+            padding: 6px 34px;
+            border-top: 2px solid #0f172a;
+            border-bottom: 2px solid #0f172a;
+            text-transform: uppercase;
+            white-space: nowrap;
+        }
+
+        .banner-ribbon-chicken {
+            background: linear-gradient(90deg, #b45309, #facc15, #fef08a, #facc15, #b45309);
+            color: #0f172a;
+            font-weight: 900;
+            font-size: clamp(13px, 3.1vw, 20px);
+            letter-spacing: 1.5px;
+            padding: 8px 28px;
+            border-top: 2px solid #fef9c3;
+            border-bottom: 2px solid #fef9c3;
+            box-shadow: 0 0 24px rgba(250, 204, 21, 0.8), 0 8px 20px rgba(0, 0, 0, 0.7);
+            transform: rotate(-12deg);
             text-transform: uppercase;
             white-space: nowrap;
         }
@@ -1066,14 +1111,28 @@
 
         <div class="main-stage">
             <div id="board-column" class="board-column">
-                <div class="board-wrap">
+                <div id="board-wrap" class="board-wrap">
                     <canvas id="board" width="160" height="320"></canvas>
                     <div id="next-piece-box" class="next-piece-overlay">
                         <span class="next-piece-label">NEXT</span>
                         <canvas id="next-canvas" width="44" height="34"></canvas>
                     </div>
-                    <div id="ko-banner" class="ko-banner-overlay">
-                        <div class="ko-banner-ribbon">ELIMINATED</div>
+
+                    <!-- Banner Kalah: Merah ELIMINATED -->
+                    <div id="banner-eliminated" class="board-banner-overlay">
+                        <div class="banner-ribbon-eliminated">ELIMINATED</div>
+                    </div>
+
+                    <!-- Banner Quitter: Kuning Polisi QUITTER -->
+                    <div id="banner-quitter" class="board-banner-overlay">
+                        <div class="banner-ribbon-quitter">
+                            <div class="banner-ribbon-quitter-inner">QUITTER</div>
+                        </div>
+                    </div>
+
+                    <!-- Banner Menang: Gold CHICKEN DINNER -->
+                    <div id="banner-chicken" class="board-banner-overlay">
+                        <div class="banner-ribbon-chicken">CHICKEN DINNER</div>
                     </div>
                 </div>
 
@@ -1270,7 +1329,7 @@ function vibrate(ms = 15) {
 
 let confettiCleanupTimer = null;
 
-function launchConfetti(count = 75) {
+function launchConfetti(count = 85) {
     const layer = document.getElementById('confetti-layer');
     if (!layer) return;
     layer.innerHTML = '';
@@ -1313,6 +1372,15 @@ function clearConfetti() {
     if (layer) layer.innerHTML = '';
 }
 
+function setBoardOutcomeBanner(mode = null) {
+    const elimEl = document.getElementById('banner-eliminated');
+    const quitEl = document.getElementById('banner-quitter');
+    const winEl = document.getElementById('banner-chicken');
+    if (elimEl) elimEl.classList.toggle('active', mode === 'eliminated');
+    if (quitEl) quitEl.classList.toggle('active', mode === 'quitter');
+    if (winEl) winEl.classList.toggle('active', mode === 'winner');
+}
+
 const canvas = document.getElementById('board');
 const ctx = canvas.getContext('2d');
 const nextCanvas = document.getElementById('next-canvas');
@@ -1331,6 +1399,7 @@ let latestAdminPlayers = {};
 let latestOnlinePlayers = {};
 let focusedPlayerId = null;
 let countdownLabelText = '';
+let isPlayerQuitter = false;
 
 function hasPowerupsInCurrentMode() {
     return gameMode === 'online';
@@ -1418,7 +1487,7 @@ function createEmptyGrid() {
 let grid = createEmptyGrid();
 let piece = null, score = 0, isPlaying = false, lastAttackerId = null, pendingGarbage = 0;
 let dangerLevel = 0, dangerBlinkTimer = 0, dangerFlashOn = false;
-let dropC = 0, uiC = 0, lT = 0;
+let dropC = 0, uiC = 0;
 
 let particles = [];
 let floatingTexts = [];
@@ -1757,11 +1826,6 @@ function dedupPlayerMap(playersObj) {
     return Array.from(byName.values());
 }
 
-function setKoOverlay(active) {
-    const el = document.getElementById('ko-banner');
-    if (el) el.classList.toggle('active', Boolean(active));
-}
-
 function resetVisualEffects() {
     particles = [];
     floatingTexts = [];
@@ -1769,7 +1833,7 @@ function resetVisualEffects() {
     shakeTimer = 0;
     attackFlashTimer = 0;
     countdownLabelText = '';
-    setKoOverlay(false);
+    setBoardOutcomeBanner(null);
     clearConfetti();
 }
 
@@ -1854,6 +1918,7 @@ function resetPlayerStateForNewMatch() {
     dangerLevel = 0;
     dangerBlinkTimer = 0;
     dangerFlashOn = false;
+    isPlayerQuitter = false;
     itemTokens = 0;
     itemCharge = 0;
     armorCharges = 0;
@@ -2031,13 +2096,32 @@ function clearBotZoom() {
     renderBotSpectatorGrid();
 }
 
+function notifyTabVisibility() {
+    if (currentRole === 'player' && gameMode === 'online' && activeRoomCode && !hasLeftArena) {
+        sendWS({
+            type: 'tab_visibility',
+            hidden: Boolean(document.hidden),
+            room_code: activeRoomCode,
+        });
+    }
+}
+
+function markLocalAsQuitter(logMessage = '🟨 Anda terdeteksi sebagai QUITTER.') {
+    isPlaying = false;
+    piece = null;
+    isPlayerQuitter = true;
+    document.getElementById('p-status').innerText = '🟨 Quitter';
+    document.getElementById('p-status').style.color = '#facc15';
+    setBoardOutcomeBanner('quitter');
+    addLog('player-log', logMessage);
+}
+
 function sendQuitSignal(useBeacon = false, isTabLeave = false) {
     if (currentRole !== 'player' || !activeRoomCode || hasLeftArena) return;
     hasLeftArena = true;
 
     if (isTabLeave) {
-        isPlaying = false;
-        piece = null;
+        markLocalAsQuitter('🟨 Anda meninggalkan tab/browser (QUITTER).');
     }
 
     if (useBeacon && navigator.sendBeacon) {
@@ -2069,9 +2153,10 @@ function exitToLobby() {
     isPlaying = false;
     isOnlineRoomHost = false;
     pendingPlayerCreateRoom = false;
+    isPlayerQuitter = false;
     currentRole = null;
     activeRoomCode = '';
-    setKoOverlay(false);
+    setBoardOutcomeBanner(null);
     clearConfetti();
     document.getElementById('player-view').style.display = 'none';
     document.getElementById('admin-view').style.display = 'none';
@@ -2307,8 +2392,11 @@ function handleServerMessage(data) {
         const lbl = data.label || String(data.count || '');
         countdownLabelText = data.count === 0 ? '' : `⏳ Mulai dalam ${lbl}...`;
         if (currentRole === 'player') {
-            document.getElementById('p-status').innerText = data.count === 0 ? '🟢 Main' : `⏳ ${lbl}`;
-            document.getElementById('p-status').style.color = '#facc15';
+            if (!isPlayerQuitter) {
+                document.getElementById('p-status').innerText = data.count === 0 ? '🟢 Main' : `⏳ ${lbl}`;
+                document.getElementById('p-status').style.color = '#facc15';
+            }
+            notifyTabVisibility();
         } else if (currentRole === 'admin') {
             document.getElementById('admin-match-status').innerText = data.count === 0 ? 'Berlangsung' : `Hitung Mundur ${lbl}`;
             document.getElementById('admin-match-status').style.color = '#facc15';
@@ -2377,6 +2465,7 @@ function handleServerMessage(data) {
                 ? `👑 Anda Host room <b>${escapeHtml(data.room_code)}</b>. Tambah bot/teman lalu klik Mulai Match.`
                 : `⏳ Terhubung ke room <b>${escapeHtml(data.room_code)}</b>. Menunggu match dimulai...`);
         }
+        notifyTabVisibility();
         refreshItemUI();
         renderOpponents(data.players || {});
         if (document.getElementById('bot-spectator-panel').style.display !== 'none') {
@@ -2398,6 +2487,10 @@ function handleServerMessage(data) {
             renderAdminGrid(data.players || {});
             renderAdminScoreboard(data.players || {});
         } else if (currentRole === 'player') {
+            const me = (data.players || {})[clientId];
+            if (me && me.quitter && !isPlayerQuitter) {
+                markLocalAsQuitter('🟨 Anda terdeteksi sebagai QUITTER.');
+            }
             renderOpponents(data.players || {});
             if (document.getElementById('bot-spectator-panel').style.display !== 'none') {
                 renderBotSpectatorGrid();
@@ -2415,6 +2508,16 @@ function handleServerMessage(data) {
         clearConfetti();
         if (currentRole === 'player') {
             const me = (data.players || {})[clientId];
+            if (document.hidden || (me && me.quitter)) {
+                markLocalAsQuitter('🟨 Anda masih meninggalkan tab saat match dimulai (QUITTER).');
+                notifyTabVisibility();
+                sendWS({ type: 'player_away', away: true, room_code: activeRoomCode });
+                document.getElementById('bot-spectator-panel').style.display = 'block';
+                renderOpponents(data.players || {});
+                renderBotSpectatorGrid();
+                return;
+            }
+
             const canPlay = me ? Boolean(me.alive) : true;
             grid = createEmptyGrid();
             nextPieceId = rollRandomPieceId();
@@ -2435,6 +2538,7 @@ function handleServerMessage(data) {
                 piece = null;
                 document.getElementById('p-status').innerText = '💀 Eliminasi';
                 document.getElementById('p-status').style.color = '#ef4444';
+                setBoardOutcomeBanner('eliminated');
                 document.getElementById('bot-spectator-panel').style.display = 'block';
             }
             refreshItemUI();
@@ -2463,6 +2567,7 @@ function handleServerMessage(data) {
         if (currentRole === 'player') {
             isPlaying = false;
             piece = null;
+            isPlayerQuitter = false;
             grid = createEmptyGrid();
             nextPieceId = rollRandomPieceId();
             drawNextPiecePreview();
@@ -2581,12 +2686,28 @@ function handleServerMessage(data) {
     if (data.type === 'match_finished') {
         countdownLabelText = '';
         SFX.win();
-        launchConfetti(85);
+        launchConfetti(90);
         if (currentRole === 'player') {
             isPlaying = false;
             piece = null;
-            document.getElementById('p-status').innerText = '🏁 Selesai';
-            document.getElementById('p-status').style.color = '#facc15';
+            const wonByMe =
+                (data.winner_id && data.winner_id === clientId) ||
+                (myUsername && data.winner && String(data.winner).trim().toLowerCase() === myUsername.trim().toLowerCase());
+
+            if (isPlayerQuitter) {
+                setBoardOutcomeBanner('quitter');
+                document.getElementById('p-status').innerText = '🟨 Quitter';
+                document.getElementById('p-status').style.color = '#facc15';
+            } else if (wonByMe) {
+                setBoardOutcomeBanner('winner');
+                document.getElementById('p-status').innerText = '🏆 CHICKEN DINNER!';
+                document.getElementById('p-status').style.color = '#facc15';
+            } else {
+                setBoardOutcomeBanner('eliminated');
+                document.getElementById('p-status').innerText = '🏁 Selesai';
+                document.getElementById('p-status').style.color = '#facc15';
+            }
+
             addLog('player-log', `🏆 Pemenang: <b>${escapeHtml(data.winner)}</b>!`);
             renderPodium('player-podium', data.podium || [], data.winner);
             if (data.players) {
@@ -2963,12 +3084,7 @@ function newPiece() {
     const shape = SHAPES[id];
     const x = Math.floor(COLS / 2) - Math.floor(shape[0].length / 2);
     const y = 0;
-    return {
-        id,
-        shape,
-        x,
-        y
-    };
+    return { id, shape, x, y };
 }
 
 function collide(px, py, sh = piece.shape) {
@@ -3055,27 +3171,31 @@ function applyPendingGarbage() {
     pendingGarbage = 0;
 }
 
+function handlePlayerEliminatedLocal() {
+    isPlaying = false;
+    piece = null;
+    setBoardOutcomeBanner('eliminated');
+    SFX.ko();
+    vibrate(80);
+    document.getElementById('p-status').innerText = '💀 Eliminasi';
+    document.getElementById('p-status').style.color = '#ef4444';
+
+    if (gameMode === 'online') {
+        sendWS({
+            type: 'player_eliminated',
+            last_attacker_id: lastAttackerId,
+        });
+        addLog('player-log', '💀 Anda tereliminasi! Memantau peserta & bot lain...');
+        document.getElementById('bot-spectator-panel').style.display = 'block';
+        renderBotSpectatorGrid();
+    } else if (gameMode === 'solo') {
+        addLog('player-log', `💀 Game Over! Skor akhir: <b>${score}</b> (Level ${soloLevel}, ${totalLinesCleared} baris).`);
+    }
+}
+
 function checkTopOut() {
     if (grid[0].some(v => v !== 0)) {
-        isPlaying = false;
-        piece = null;
-        setKoOverlay(true);
-        SFX.ko();
-        vibrate(80);
-        document.getElementById('p-status').innerText = '💀 Eliminasi';
-        document.getElementById('p-status').style.color = '#ef4444';
-
-        if (gameMode === 'online') {
-            sendWS({
-                type: 'player_eliminated',
-                last_attacker_id: lastAttackerId,
-            });
-            addLog('player-log', '💀 Anda tereliminasi! Memantau peserta & bot lain...');
-            document.getElementById('bot-spectator-panel').style.display = 'block';
-            renderBotSpectatorGrid();
-        } else if (gameMode === 'solo') {
-            addLog('player-log', `💀 Game Over! Skor akhir: <b>${score}</b> (Level ${soloLevel}, ${totalLinesCleared} baris).`);
-        }
+        handlePlayerEliminatedLocal();
         return true;
     }
     return false;
@@ -3109,17 +3229,7 @@ function moveDown() {
     if (!checkTopOut()) {
         piece = newPiece();
         if (collide(piece.x, piece.y)) {
-            isPlaying = false;
-            piece = null;
-            setKoOverlay(true);
-            SFX.ko();
-            document.getElementById('p-status').innerText = '💀 Eliminasi';
-            document.getElementById('p-status').style.color = '#ef4444';
-            if (gameMode === 'online') {
-                sendWS({ type: 'player_eliminated', last_attacker_id: lastAttackerId });
-                document.getElementById('bot-spectator-panel').style.display = 'block';
-                renderBotSpectatorGrid();
-            }
+            handlePlayerEliminatedLocal();
         } else if (gameMode === 'online') {
             sendWS({ type: 'update_board', score, grid });
         }
@@ -3357,24 +3467,11 @@ function advanceGameTick(dt) {
     }
 }
 
-document.addEventListener('visibilitychange', () => {
-    if (currentRole === 'player' && gameMode === 'online' && !hasLeftArena && document.hidden) {
-        sendQuitSignal(true, true);
-    }
-    if (!document.hidden) {
-        lT = performance.now();
-        if (hasPowerupsInCurrentMode()) {
-            refreshItemUI();
-        }
-        if (document.getElementById('player-view').style.display !== 'none') {
-            drawPlayerBoard();
-        }
-    }
-});
+let lastSimTime = performance.now();
 
-function update(time = 0) {
-    let dt = Math.min(0.1, (time - lT) / 1000 || 0);
-    lT = time;
+function stepSimulation(now) {
+    const dt = Math.max(0, Math.min(5.0, (now - lastSimTime) / 1000));
+    lastSimTime = now;
 
     updateEffects(dt);
 
@@ -3408,13 +3505,35 @@ function update(time = 0) {
         }
     }
 
-    if (document.getElementById('player-view').style.display !== 'none') {
+    if (!document.hidden && document.getElementById('player-view').style.display !== 'none') {
         drawPlayerBoard();
         if (gameMode === 'online' && document.getElementById('bot-spectator-panel').style.display !== 'none') {
             renderBotSpectatorGrid();
         }
     }
+}
 
+setInterval(() => {
+    if (document.hidden && (isPlaying || currentRole === 'admin')) {
+        stepSimulation(performance.now());
+    }
+}, 250);
+
+document.addEventListener('visibilitychange', () => {
+    notifyTabVisibility();
+    if (!document.hidden) {
+        lastSimTime = performance.now();
+        if (hasPowerupsInCurrentMode()) {
+            refreshItemUI();
+        }
+        if (document.getElementById('player-view').style.display !== 'none') {
+            drawPlayerBoard();
+        }
+    }
+});
+
+function update(time = performance.now()) {
+    stepSimulation(time);
     requestAnimationFrame(update);
 }
 
