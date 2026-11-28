@@ -99,32 +99,6 @@
             margin-bottom: 10px;
             line-height: 1.4;
         }
-        .bot-count-row {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            background: #0f172a;
-            border: 1px solid #334155;
-            border-radius: 8px;
-            padding: 8px 10px;
-            margin-bottom: 10px;
-            font-size: 12px;
-        }
-        .bot-stepper {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-        }
-        .step-btn {
-            width: 28px;
-            height: 28px;
-            border-radius: 6px;
-            border: 1px solid #475569;
-            background: #1e293b;
-            color: #f8fafc;
-            font-weight: 800;
-            cursor: pointer;
-        }
         input {
             width: 100%;
             padding: 9px 10px;
@@ -1011,7 +985,6 @@
     <div id="lobby-card" class="card">
         <div class="tabs">
             <button id="tab-solo" class="tab-btn active" onclick="switchTab('solo')">🎯 Main Sendiri</button>
-            <button id="tab-vsbot" class="tab-btn" onclick="switchTab('vsbot')">🤖 Lawan Bot</button>
             <button id="tab-player" class="tab-btn" onclick="switchTab('player')">🌐 Battle Royale</button>
             <button id="tab-admin" class="tab-btn" onclick="switchTab('admin')">👑 Admin</button>
         </div>
@@ -1024,27 +997,11 @@
             <button class="primary" onclick="startSoloMode()">▶ Mulai Main Sendiri</button>
         </div>
 
-        <div id="form-vsbot" style="display:none;">
-            <div class="mode-info-box">
-                <b>🤖 Mode Lawan Bot:</b> Langsung mulai bertarung melawan AI Bot dengan power-up. Jika kalah (KO), layar bot otomatis terbuka untuk dipantau!
-            </div>
-            <input type="text" id="vsbot-name" placeholder="Nama Anda (opsional)..." maxlength="15">
-            <div class="bot-count-row">
-                <span>Jumlah Bot Lawan:</span>
-                <div class="bot-stepper">
-                    <button type="button" class="step-btn" onclick="changeVsBotCount(-1)">-</button>
-                    <b id="vsbot-count-label">3</b>
-                    <button type="button" class="step-btn" onclick="changeVsBotCount(1)">+</button>
-                </div>
-            </div>
-            <button class="primary" onclick="startVsBotMode()">⚔️ Mulai Lawan Bot</button>
-        </div>
-
         <div id="form-player" style="display:none;">
             <input type="text" id="player-name" placeholder="Nama Anda (Wajib diisi)..." maxlength="15" required>
 
             <div class="br-split-box">
-                <div class="br-split-title">🆕 Buat Room Server & Main Bareng Teman</div>
+                <div class="br-split-title">🆕 Buat Room Server & Main Bareng Teman / Bot</div>
                 <div class="br-row-inline">
                     <input type="text" id="player-create-code" placeholder="Kode Room baru (opsional)" maxlength="8" style="text-transform:uppercase;">
                     <button type="button" class="success" style="padding:8px 12px; font-size:12px;" onclick="createPlayerRoom()">+ Buat Room</button>
@@ -1086,7 +1043,7 @@
         </div>
     </div>
 
-    <!-- TAMPILAN PEMAIN / SOLO / LAWAN BOT -->
+    <!-- TAMPILAN PEMAIN / SOLO -->
     <div id="player-view" class="player-layout" style="display:none;">
         <div class="top-hud">
             <div>Mode: <b id="p-mode-label" style="color:#38bdf8;">-</b></div>
@@ -1098,7 +1055,7 @@
         <div id="top-local-actions" class="top-action-row" style="display:none;">
             <span id="host-room-badge" class="host-room-tag" style="display:none;" onclick="copyActiveRoomCode()" title="Klik salin kode room"></span>
             <button type="button" class="success" id="btn-host-start" style="display:none;" onclick="hostStartOnlineMatch()">▶ Mulai Match</button>
-            <button type="button" class="success" style="flex:1;" onclick="restartLocalMode()">↻ Main Lagi</button>
+            <button type="button" class="success" id="btn-restart-solo" style="flex:1; display:none;" onclick="restartSoloMode()">↻ Main Lagi</button>
             <button type="button" class="bot-btn" id="btn-local-addbot" style="display:none;" onclick="handleAddBotAction()">🤖 +Bot</button>
             <button type="button" class="remove-bot-btn" id="btn-local-removebot" style="display:none;" onclick="handleRemoveBotAction()">🤖 -Bot</button>
             <button type="button" class="danger" onclick="exitToLobby()">🏠 Menu Utama</button>
@@ -1376,7 +1333,7 @@ let focusedPlayerId = null;
 let countdownLabelText = '';
 
 function hasPowerupsInCurrentMode() {
-    return gameMode !== 'solo';
+    return gameMode === 'online';
 }
 
 function resizeBoardForScreen() {
@@ -1472,10 +1429,6 @@ let attackFlashTimer = 0;
 let soloLevel = 1;
 let totalLinesCleared = 0;
 let playerKoCount = 0;
-let vsBotDesiredCount = 3;
-let vsBotSerial = 1;
-let localBots = [];
-let botLoopTimer = null;
 let focusedBotId = null;
 
 const clientId = Math.random().toString(36).substring(2, 10);
@@ -1503,23 +1456,20 @@ function applyModeVisibilityToPlayerView() {
     document.getElementById('item-dock').style.display = showPowerups ? 'flex' : 'none';
     document.getElementById('side-charge-col').style.display = showPowerups ? 'flex' : 'none';
     const canHostOnline = gameMode === 'online' && isOnlineRoomHost;
-    document.getElementById('top-local-actions').style.display = (gameMode === 'solo' || gameMode === 'vsbot' || canHostOnline) ? 'flex' : 'none';
-    document.getElementById('btn-local-addbot').style.display = (gameMode === 'vsbot' || canHostOnline) ? 'inline-block' : 'none';
-    document.getElementById('btn-local-removebot').style.display = (gameMode === 'vsbot' || canHostOnline) ? 'inline-block' : 'none';
+    document.getElementById('top-local-actions').style.display = (gameMode === 'solo' || canHostOnline) ? 'flex' : 'none';
+    document.getElementById('btn-restart-solo').style.display = gameMode === 'solo' ? 'inline-block' : 'none';
+    document.getElementById('btn-local-addbot').style.display = canHostOnline ? 'inline-block' : 'none';
+    document.getElementById('btn-local-removebot').style.display = canHostOnline ? 'inline-block' : 'none';
     document.getElementById('btn-host-start').style.display = canHostOnline ? 'inline-block' : 'none';
     const roomBadge = document.getElementById('host-room-badge');
     if (roomBadge) {
         roomBadge.style.display = canHostOnline && activeRoomCode ? 'inline-flex' : 'none';
         roomBadge.innerText = activeRoomCode ? `ROOM: ${activeRoomCode} 📋` : '';
     }
-    document.getElementById('side-list-title').innerText = gameMode === 'solo'
-        ? 'Info Level'
-        : (gameMode === 'vsbot' ? 'Papan Bot & Skor' : 'Skor Peserta');
+    document.getElementById('side-list-title').innerText = gameMode === 'solo' ? 'Info Level' : 'Skor Peserta';
 
     if (gameMode === 'solo') {
         document.getElementById('p-mode-label').innerText = '🎯 Solo';
-    } else if (gameMode === 'vsbot') {
-        document.getElementById('p-mode-label').innerText = '🤖 Vs Bot';
     } else {
         document.getElementById('p-mode-label').innerText = isOnlineRoomHost ? '👑 Host BR' : '🌐 BR';
     }
@@ -1535,18 +1485,14 @@ function copyActiveRoomCode() {
 
 function handleAddBotAction() {
     ensureAudio();
-    if (gameMode === 'vsbot') {
-        localAddBot();
-    } else if (gameMode === 'online' && isOnlineRoomHost) {
+    if (gameMode === 'online' && isOnlineRoomHost) {
         sendWS({ type: 'admin_add_bot' });
     }
 }
 
 function handleRemoveBotAction() {
     ensureAudio();
-    if (gameMode === 'vsbot') {
-        localRemoveBot();
-    } else if (gameMode === 'online' && isOnlineRoomHost) {
+    if (gameMode === 'online' && isOnlineRoomHost) {
         sendWS({ type: 'admin_remove_bot' });
     }
 }
@@ -1556,11 +1502,6 @@ function hostStartOnlineMatch() {
     if (gameMode === 'online' && isOnlineRoomHost) {
         sendWS({ type: 'admin_start_match' });
     }
-}
-
-function changeVsBotCount(delta) {
-    vsBotDesiredCount = Math.max(1, Math.min(8, vsBotDesiredCount + delta));
-    document.getElementById('vsbot-count-label').innerText = vsBotDesiredCount;
 }
 
 const DOUBLE_DURATION_MS = 10000;
@@ -1833,7 +1774,7 @@ function resetVisualEffects() {
 }
 
 function switchTab(tab) {
-    ['solo', 'vsbot', 'player', 'admin'].forEach(t => {
+    ['solo', 'player', 'admin'].forEach(t => {
         document.getElementById(`tab-${t}`).classList.toggle('active', t === tab);
         document.getElementById(`form-${t}`).style.display = t === tab ? 'block' : 'none';
     });
@@ -1901,15 +1842,7 @@ function quickJoinRoom(code) {
     joinAsPlayer();
 }
 
-function stopLocalBotLoop() {
-    if (botLoopTimer) {
-        clearInterval(botLoopTimer);
-        botLoopTimer = null;
-    }
-}
-
-function resetPlayerStateForNewMatch(keepBots = false) {
-    stopLocalBotLoop();
+function resetPlayerStateForNewMatch() {
     grid = createEmptyGrid();
     nextPieceId = rollRandomPieceId();
     score = 0;
@@ -1927,9 +1860,6 @@ function resetPlayerStateForNewMatch(keepBots = false) {
     doubleExpiresAt = 0;
     focusedBotId = null;
     latestOnlinePlayers = {};
-    if (!keepBots) {
-        localBots = [];
-    }
     resetVisualEffects();
     document.getElementById('score').innerText = '0';
     document.getElementById('ko').innerText = '0';
@@ -1951,7 +1881,7 @@ function startSoloMode() {
     hasLeftArena = false;
     myUsername = document.getElementById('solo-name').value.trim() || 'Pemain Solo';
 
-    resetPlayerStateForNewMatch(false);
+    resetPlayerStateForNewMatch();
     isPlaying = true;
     piece = newPiece();
     applyModeVisibilityToPlayerView();
@@ -1967,287 +1897,9 @@ function startSoloMode() {
     renderLocalSideList();
 }
 
-function createLocalBotEntity() {
-    const idx = vsBotSerial++;
-    const name = `Bot_${idx}`;
-    return {
-        id: `local_bot_${idx}`,
-        name,
-        is_bot: true,
-        alive: true,
-        score: 0,
-        ko: 0,
-        board: createEmptyGrid(),
-        curPiece: null,
-        armorCharges: 0,
-        doubleUntil: 0,
-        charge: 0,
-        lastAttackerId: null,
-    };
-}
-
-function localBotCollide(board, shape, px, py) {
-    for (let r = 0; r < shape.length; r++) {
-        for (let c = 0; c < shape[r].length; c++) {
-            if (shape[r][c]) {
-                const nr = py + r;
-                const nc = px + c;
-                if (nc < 0 || nc >= COLS || nr >= ROWS) return true;
-                if (nr >= 0 && board[nr][nc] !== 0) return true;
-            }
-        }
-    }
-    return false;
-}
-
-function rotateMatrixJS(mat) {
-    return mat[0].map((_, idx) => mat.map(row => row[idx]).reverse());
-}
-
-function pickBotPiece(bot) {
-    const shapeId = rollRandomPieceId();
-    const baseShape = SHAPES[shapeId];
-    const rotations = [];
-    let curr = baseShape.map(r => [...r]);
-    for (let i = 0; i < 4; i++) {
-        const key = JSON.stringify(curr);
-        if (!rotations.some(item => JSON.stringify(item) === key)) {
-            rotations.push(curr.map(r => [...r]));
-        }
-        curr = rotateMatrixJS(curr);
-    }
-
-    let bestChoice = { shape: baseShape.map(r => [...r]), targetX: Math.floor((COLS - baseShape[0].length) / 2), scoreVal: -999999 };
-    for (const rot of rotations) {
-        const w = rot[0].length;
-        for (let x = 0; x <= COLS - w; x++) {
-            if (localBotCollide(bot.board, rot, x, 0)) continue;
-            let y = 0;
-            while (!localBotCollide(bot.board, rot, x, y + 1)) y++;
-            const temp = bot.board.map(r => [...r]);
-            for (let r = 0; r < rot.length; r++) {
-                for (let c = 0; c < rot[r].length; c++) {
-                    if (rot[r][c] && y + r >= 0 && y + r < ROWS && x + c >= 0 && x + c < COLS) {
-                        temp[y + r][x + c] = rot[r][c];
-                    }
-                }
-            }
-            let cleared = 0;
-            const kept = [];
-            for (const row of temp) {
-                if (row.every(v => v !== 0)) cleared++;
-                else kept.push(row);
-            }
-            while (kept.length < ROWS) kept.unshift(Array(COLS).fill(0));
-            const holes = kept.reduce((acc, row, rIdx) => acc + row.filter((v, cIdx) => v === 0 && kept.slice(0, rIdx).some(up => up[cIdx] !== 0)).length, 0);
-            const firstFilled = kept.findIndex(r => r.some(v => v !== 0));
-            const maxH = firstFilled === -1 ? 0 : (ROWS - firstFilled);
-            const hVal = cleared * 12 - holes * 5 - maxH;
-            if (hVal > bestChoice.scoreVal) {
-                bestChoice = { shape: rot, targetX: x, scoreVal: hVal };
-            }
-        }
-    }
-
-    const startX = Math.max(0, Math.min(COLS - bestChoice.shape[0].length, Math.floor((COLS - bestChoice.shape[0].length) / 2)));
-    return { shape: bestChoice.shape, x: startX, y: 0, targetX: bestChoice.targetX };
-}
-
-function eliminateLocalBot(bot, killerName = null) {
-    if (!bot || !bot.alive) return;
-    bot.alive = false;
-    bot.curPiece = null;
-    if (killerName === myUsername) {
-        playerKoCount += 1;
-        document.getElementById('ko').innerText = playerKoCount;
-        addLog('player-log', `💀 Anda meng-KO <b>${escapeHtml(bot.name)}</b>!`);
-    } else {
-        addLog('player-log', `💀 <b>${escapeHtml(bot.name)}</b> tereliminasi!`);
-    }
-    checkVsBotMatchEnd();
-}
-
-function checkVsBotMatchEnd() {
-    if (gameMode !== 'vsbot') return;
-    const aliveBots = localBots.filter(b => b.alive);
-    if (!isPlaying) {
-        document.getElementById('bot-spectator-panel').style.display = 'block';
-        renderBotSpectatorGrid();
-        return;
-    }
-    if (aliveBots.length === 0 && isPlaying) {
-        isPlaying = false;
-        stopLocalBotLoop();
-        SFX.win();
-        launchConfetti(80);
-        document.getElementById('p-status').innerText = '🏆 Menang!';
-        document.getElementById('p-status').style.color = '#facc15';
-        const podiumData = [
-            { rank: 1, name: myUsername, score, ko: playerKoCount, reason: 'Mengalahkan Semua Bot' },
-            ...localBots.slice(0, 2).map((b, idx) => ({
-                rank: idx + 2,
-                name: b.name,
-                score: b.score,
-                ko: b.ko,
-                reason: 'Bot Lawan'
-            }))
-        ];
-        renderPodium('player-podium', podiumData, myUsername);
-        addLog('player-log', '🏆 Selamat! Anda mengalahkan semua bot!');
-        document.getElementById('bot-spectator-panel').style.display = 'block';
-        renderBotSpectatorGrid();
-    }
-}
-
-function localBotAttackPlayer(bot, lines) {
-    if (!isPlaying || gameMode !== 'vsbot') return;
-    const map = { 1: 1, 2: 2, 3: 3, 4: 5 };
-    let dmg = map[lines] || 1;
-    if (performance.now() < bot.doubleUntil) dmg *= 2;
-
-    if (armorCharges > 0) {
-        armorCharges -= 1;
-        refreshItemUI();
-        addLog('player-log', `🛡️ Armor Anda menangkis ${dmg} baris dari ${escapeHtml(bot.name)}! (Sisa ${armorCharges}x)`);
-        return;
-    }
-
-    pendingGarbage += dmg;
-    lastAttackerId = bot.id;
-    SFX.attack();
-    addLog('player-log', `⚡ ${escapeHtml(bot.name)} mengirim ${dmg} baris sampah!`);
-}
-
-function stepLocalBots() {
-    if (gameMode !== 'vsbot') return;
-    const now = performance.now();
-    for (const bot of localBots) {
-        if (!bot.alive) continue;
-        bot.charge = Math.min(100, bot.charge + 1.0);
-        if (bot.charge >= 100) {
-            bot.charge = 0;
-            if (Math.random() < 0.5) {
-                bot.armorCharges = 3;
-                addLog('player-log', `🛡️ ${escapeHtml(bot.name)} mengaktifkan ARMOR!`);
-            } else {
-                bot.doubleUntil = now + DOUBLE_DURATION_MS;
-                addLog('player-log', `⚡ ${escapeHtml(bot.name)} mengaktifkan DOUBLE!`);
-            }
-        }
-
-        if (!bot.curPiece) {
-            const pNew = pickBotPiece(bot);
-            if (localBotCollide(bot.board, pNew.shape, pNew.x, pNew.y)) {
-                eliminateLocalBot(bot);
-                continue;
-            }
-            bot.curPiece = pNew;
-        }
-
-        const cp = bot.curPiece;
-        if (cp.x < cp.targetX && !localBotCollide(bot.board, cp.shape, cp.x + 1, cp.y)) {
-            cp.x += 1;
-        } else if (cp.x > cp.targetX && !localBotCollide(bot.board, cp.shape, cp.x - 1, cp.y)) {
-            cp.x -= 1;
-        } else if (!localBotCollide(bot.board, cp.shape, cp.x, cp.y + 1)) {
-            cp.y += 1;
-        } else {
-            for (let r = 0; r < cp.shape.length; r++) {
-                for (let c = 0; c < cp.shape[r].length; c++) {
-                    if (cp.shape[r][c]) {
-                        const nr = cp.y + r;
-                        const nc = cp.x + c;
-                        if (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS) {
-                            bot.board[nr][nc] = cp.shape[r][c];
-                        }
-                    }
-                }
-            }
-            bot.curPiece = null;
-            let cleared = 0;
-            const kept = [];
-            for (const row of bot.board) {
-                if (row.every(v => v !== 0)) cleared++;
-                else kept.push(row);
-            }
-            while (kept.length < ROWS) kept.unshift(Array(COLS).fill(0));
-            bot.board = kept;
-
-            if (cleared > 0) {
-                bot.score += cleared * 100;
-                localBotAttackPlayer(bot, cleared);
-            }
-            if (bot.board[0].some(v => v !== 0)) {
-                eliminateLocalBot(bot);
-            }
-        }
-    }
-
-    renderLocalSideList();
-    if (document.getElementById('bot-spectator-panel').style.display !== 'none') {
-        renderBotSpectatorGrid();
-    }
-}
-
-function startVsBotMode() {
-    ensureAudio();
-    gameMode = 'vsbot';
-    isOnlineRoomHost = false;
-    currentRole = 'local_vsbot';
-    hasLeftArena = false;
-    myUsername = document.getElementById('vsbot-name').value.trim() || 'Anda';
-
-    resetPlayerStateForNewMatch(false);
-    localBots = Array.from({ length: vsBotDesiredCount }, () => createLocalBotEntity());
-    isPlaying = true;
-    piece = newPiece();
-    applyModeVisibilityToPlayerView();
-    resizeBoardForScreen();
-    document.getElementById('p-status').innerText = '🟢 Main';
-    document.getElementById('p-status').style.color = '#22c55e';
-    document.getElementById('bot-spectator-panel').style.display = 'none';
-
-    document.getElementById('lobby-card').style.display = 'none';
-    document.getElementById('admin-view').style.display = 'none';
-    document.getElementById('player-view').style.display = 'flex';
-    addLog('player-log', `⚔️ Mode Lawan Bot dimulai (${localBots.length} bot)!`);
-    renderLocalSideList();
-
-    stopLocalBotLoop();
-    botLoopTimer = setInterval(stepLocalBots, 120);
-}
-
-function localAddBot() {
-    if (gameMode !== 'vsbot') return;
-    const b = createLocalBotEntity();
-    b.alive = isPlaying;
-    localBots.push(b);
-    addLog('player-log', `🤖 ${escapeHtml(b.name)} ditambahkan.`);
-    renderLocalSideList();
-    if (document.getElementById('bot-spectator-panel').style.display !== 'none') {
-        renderBotSpectatorGrid();
-    }
-}
-
-function localRemoveBot() {
-    if (gameMode !== 'vsbot' || localBots.length === 0) return;
-    const removed = localBots.pop();
-    if (focusedBotId === removed.id) clearBotZoom();
-    addLog('player-log', `🤖 ${escapeHtml(removed.name)} dihapus.`);
-    renderLocalSideList();
-    if (document.getElementById('bot-spectator-panel').style.display !== 'none') {
-        renderBotSpectatorGrid();
-    }
-    checkVsBotMatchEnd();
-}
-
-function restartLocalMode() {
+function restartSoloMode() {
     if (gameMode === 'solo') {
         startSoloMode();
-    } else if (gameMode === 'vsbot') {
-        startVsBotMode();
-    } else if (gameMode === 'online' && isOnlineRoomHost) {
-        hostStartOnlineMatch();
     }
 }
 
@@ -2265,40 +1917,10 @@ function renderLocalSideList() {
                 <div class="opp-stats">Kecepatan: ${getDropIntervalMs()}ms / drop</div>
             </div>
         `;
-        return;
-    }
-
-    if (gameMode === 'vsbot') {
-        const rows = [
-            { name: `${myUsername} (Anda)`, score, ko: playerKoCount, alive: isPlaying, isBot: false, id: 'me' },
-            ...localBots.map(b => ({ name: b.name, score: b.score, ko: b.ko, alive: b.alive, isBot: true, id: b.id }))
-        ].sort((a, b) => (b.score - a.score) || (b.ko - a.ko));
-
-        oppEl.innerHTML = rows.map((r, idx) => `
-            <div class="opp-badge ${r.alive ? '' : 'dead'} ${r.isBot ? 'clickable-bot' : ''}" ${r.isBot ? `onclick="openBotSpectatorAndZoom('${r.id}')"` : ''}>
-                <div class="opp-badge-row">
-                    <span class="opp-name">#${idx + 1} ${escapeHtml(r.name)}</span>
-                    <span class="opp-stats">${r.alive ? '🟢' : '💀'}</span>
-                </div>
-                <div class="opp-stats">Skor: <b>${r.score}</b> | KO: <b>${r.ko}</b></div>
-            </div>
-        `).join('');
     }
 }
 
 function getSpectatorCandidates() {
-    if (gameMode === 'vsbot') {
-        return localBots.map(b => ({
-            id: b.id,
-            name: b.name,
-            isBot: true,
-            alive: b.alive,
-            score: b.score,
-            ko: b.ko,
-            grid: b.board,
-            piece: b.alive ? b.curPiece : null,
-        }));
-    }
     if (gameMode === 'online') {
         return dedupPlayerMap(latestOnlinePlayers || {})
             .filter(([pid]) => pid !== clientId)
@@ -2323,9 +1945,7 @@ function renderBotSpectatorGrid() {
 
     const candidates = getSpectatorCandidates();
     if (titleEl) {
-        titleEl.innerText = gameMode === 'online'
-            ? '🌐 Layar Pantau Peserta & Bot Lain'
-            : '🤖 Layar Pantau Bot';
+        titleEl.innerText = '🌐 Layar Pantau Peserta & Bot Lain';
     }
 
     if (candidates.length === 0) {
@@ -2411,9 +2031,14 @@ function clearBotZoom() {
     renderBotSpectatorGrid();
 }
 
-function sendQuitSignal(useBeacon = false) {
+function sendQuitSignal(useBeacon = false, isTabLeave = false) {
     if (currentRole !== 'player' || !activeRoomCode || hasLeftArena) return;
     hasLeftArena = true;
+
+    if (isTabLeave) {
+        isPlaying = false;
+        piece = null;
+    }
 
     if (useBeacon && navigator.sendBeacon) {
         const quitUrl = `${getServerUrl()}/api/quit/${encodeURIComponent(activeRoomCode)}/${encodeURIComponent(clientId)}`;
@@ -2421,18 +2046,23 @@ function sendQuitSignal(useBeacon = false) {
     }
 
     if (socket && socket.readyState === WebSocket.OPEN) {
-        try { socket.send(JSON.stringify({ type: 'player_quit', room_code: activeRoomCode })); } catch (e) {}
+        try {
+            socket.send(JSON.stringify({
+                type: isTabLeave ? 'player_away' : 'player_quit',
+                away: isTabLeave,
+                room_code: activeRoomCode
+            }));
+        } catch (e) {}
         try { socket.close(); } catch (e) {}
     }
 }
 
-window.addEventListener('pagehide', () => sendQuitSignal(true));
-window.addEventListener('beforeunload', () => sendQuitSignal(true));
+window.addEventListener('pagehide', () => sendQuitSignal(true, true));
+window.addEventListener('beforeunload', () => sendQuitSignal(true, true));
 
 function exitToLobby() {
-    stopLocalBotLoop();
     if (currentRole === 'player') {
-        sendQuitSignal(true);
+        sendQuitSignal(true, false);
     } else if (socket) {
         try { socket.close(); } catch (e) {}
     }
@@ -2462,7 +2092,7 @@ function connectWS(onOpenCallback) {
             if (socket && socket.readyState === WebSocket.OPEN) {
                 socket.send(JSON.stringify({ type: 'ping' }));
             }
-        }, 12000);
+        }, 8000);
         if (onOpenCallback) onOpenCallback();
     };
     socket.onmessage = (event) => {
@@ -2496,7 +2126,7 @@ function createPlayerRoom() {
     currentRole = 'player';
     hasLeftArena = false;
     myUsername = uname;
-    resetPlayerStateForNewMatch(false);
+    resetPlayerStateForNewMatch();
     isPlaying = false;
     applyModeVisibilityToPlayerView();
     resizeBoardForScreen();
@@ -2542,7 +2172,7 @@ function joinAsPlayer() {
     currentRole = 'player';
     hasLeftArena = false;
     myUsername = uname;
-    resetPlayerStateForNewMatch(false);
+    resetPlayerStateForNewMatch();
     isPlaying = false;
     applyModeVisibilityToPlayerView();
     resizeBoardForScreen();
@@ -2715,7 +2345,7 @@ function handleServerMessage(data) {
 
         if (pendingPlayerCreateRoom) {
             pendingPlayerCreateRoom = false;
-            addLog('player-log', `🆕 Room <b>${escapeHtml(data.room_code)}</b> dibuat! Bagikan kode room ke teman.`);
+            addLog('player-log', `🆕 Room <b>${escapeHtml(data.room_code)}</b> dibuat! Bagikan kode room ke teman atau tambah bot.`);
         }
 
         if (data.active && data.alive) {
@@ -3409,30 +3039,6 @@ function clearLines() {
                 lines,
                 double_active: isDoubleActive(),
             });
-        } else if (gameMode === 'vsbot') {
-            const map = { 1: 1, 2: 2, 3: 3, 4: 5 };
-            let dmg = map[lines] || 1;
-            if (isDoubleActive()) dmg *= 2;
-            const targets = localBots.filter(b => b.alive);
-            if (targets.length > 0) {
-                const tBot = targets[Math.floor(Math.random() * targets.length)];
-                if (tBot.armorCharges > 0) {
-                    tBot.armorCharges -= 1;
-                    addLog('player-log', `🛡️ ${escapeHtml(tBot.name)} menangkis serangan Anda dengan Armor!`);
-                } else {
-                    const hole = Math.floor(Math.random() * COLS);
-                    for (let i = 0; i < dmg; i++) {
-                        tBot.board.shift();
-                        const row = Array(COLS).fill(8);
-                        row[hole] = 0;
-                        tBot.board.push(row);
-                    }
-                    if (tBot.board[0].some(v => v !== 0)) {
-                        eliminateLocalBot(tBot, myUsername);
-                    }
-                    addLog('player-log', `⚔️ Anda mengirim ${dmg} baris ke <b>${escapeHtml(tBot.name)}</b>!`);
-                }
-            }
         }
     }
 }
@@ -3465,17 +3071,6 @@ function checkTopOut() {
                 last_attacker_id: lastAttackerId,
             });
             addLog('player-log', '💀 Anda tereliminasi! Memantau peserta & bot lain...');
-            document.getElementById('bot-spectator-panel').style.display = 'block';
-            renderBotSpectatorGrid();
-        } else if (gameMode === 'vsbot') {
-            stopLocalBotLoop();
-            addLog('player-log', '💀 Anda tereliminasi! Memantau sisa bot...');
-            const aliveBots = localBots.filter(b => b.alive);
-            const podiumData = [
-                ...(aliveBots[0] ? [{ rank: 1, name: aliveBots[0].name, score: aliveBots[0].score, ko: aliveBots[0].ko, reason: 'Bertahan Terakhir' }] : []),
-                { rank: aliveBots[0] ? 2 : 1, name: myUsername, score, ko: playerKoCount, reason: 'Tereliminasi' }
-            ];
-            renderPodium('player-podium', podiumData, aliveBots[0] ? aliveBots[0].name : myUsername);
             document.getElementById('bot-spectator-panel').style.display = 'block';
             renderBotSpectatorGrid();
         } else if (gameMode === 'solo') {
@@ -3522,10 +3117,6 @@ function moveDown() {
             document.getElementById('p-status').style.color = '#ef4444';
             if (gameMode === 'online') {
                 sendWS({ type: 'player_eliminated', last_attacker_id: lastAttackerId });
-                document.getElementById('bot-spectator-panel').style.display = 'block';
-                renderBotSpectatorGrid();
-            } else if (gameMode === 'vsbot') {
-                stopLocalBotLoop();
                 document.getElementById('bot-spectator-panel').style.display = 'block';
                 renderBotSpectatorGrid();
             }
@@ -3768,11 +3359,7 @@ function advanceGameTick(dt) {
 
 document.addEventListener('visibilitychange', () => {
     if (currentRole === 'player' && gameMode === 'online' && !hasLeftArena && document.hidden) {
-        sendWS({ type: 'player_away', away: true });
-        if (navigator.sendBeacon && activeRoomCode) {
-            const quitUrl = `${getServerUrl()}/api/quit/${encodeURIComponent(activeRoomCode)}/${encodeURIComponent(clientId)}`;
-            try { navigator.sendBeacon(quitUrl, ''); } catch (e) {}
-        }
+        sendQuitSignal(true, true);
     }
     if (!document.hidden) {
         lT = performance.now();
@@ -3823,7 +3410,7 @@ function update(time = 0) {
 
     if (document.getElementById('player-view').style.display !== 'none') {
         drawPlayerBoard();
-        if ((gameMode === 'vsbot' || gameMode === 'online') && document.getElementById('bot-spectator-panel').style.display !== 'none') {
+        if (gameMode === 'online' && document.getElementById('bot-spectator-panel').style.display !== 'none') {
             renderBotSpectatorGrid();
         }
     }
