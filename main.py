@@ -14,7 +14,7 @@ DB_PATH = os.path.join(BASE_DIR, "tetris_br.db")
 BARCODE_PATH = os.path.join(BASE_DIR, "KepoTetris.jpeg")
 ROWS, COLS = 20, 10
 DOUBLE_DURATION_SEC = 10.0
-DEAD_SOCKET_TIMEOUT_SEC = 12.0
+DEAD_SOCKET_TIMEOUT_SEC = 20.0
 
 SHAPES = [
     [[1, 1, 1, 1]],
@@ -117,6 +117,10 @@ def bot_is_critical(board: List[List[int]]) -> bool:
 
 def is_room_controller(room: dict, client_id: str) -> bool:
     return client_id in room.get("admins", {}) or client_id == room.get("host_id")
+
+
+def room_is_match_starting_or_active(room: dict) -> bool:
+    return bool(room.get("active") or room.get("countdown"))
 
 
 def is_double_active_now(player: dict, now_ts: Optional[float] = None) -> bool:
@@ -600,7 +604,6 @@ async def send_spectator_frame_to_room(room_code: str, message: dict):
     for pid, p in list(room["players"].items()):
         if p.get("is_bot") or not p.get("connected") or not p.get("ws"):
             continue
-        # Kirim frame pantau ke pemain yang sudah KO / tidak aktif main
         if not p.get("alive") or not room.get("active"):
             try:
                 await p["ws"].send_text(payload)
@@ -652,7 +655,7 @@ async def mark_player_quit(room_code: str, player_id: str, reason_msg: Optional[
 
     await broadcast_to_room(room_code, {
         "type": "attack_log",
-        "msg": reason_msg or f"🟨 {left_name} keluar/pindah browser (QUITTER).",
+        "msg": reason_msg or f"🟨 {left_name} keluar/pindah tab (QUITTER).",
     })
     await broadcast_room_state(room_code)
 
@@ -811,6 +814,19 @@ async def run_match_countdown(room_code: str):
         if not room:
             return
 
+        for pid, p in list(room["players"].items()):
+            if not p.get("is_bot") and (
+                not p.get("connected", True)
+                or p.get("quitter", False)
+                or p.get("tab_hidden", False)
+            ):
+                p["quitter"] = True
+                p["alive"] = False
+                await broadcast_to_room(room_code, {
+                    "type": "attack_log",
+                    "msg": f"🟨 {p['name']} masih meninggalkan tab saat match dimulai (QUITTER).",
+                })
+
         room["countdown"] = None
         room["active"] = True
         room["last_winner"] = None
@@ -867,7 +883,7 @@ async def game_loop():
                     await mark_player_quit(
                         room_code,
                         pid,
-                        f"🟨 {p['name']} koneksi terputus (QUITTER).",
+                        f"🟨 {p['name']} meninggalkan tab/koneksi terlalu lama (QUITTER).",
                     )
                     continue
 
@@ -1000,7 +1016,7 @@ async def api_player_quit(room_code: str, client_id: str):
     code = room_code.strip().upper()
     if code in rooms and client_id in rooms[code]["players"]:
         p = rooms[code]["players"][client_id]
-        await mark_player_quit(code, client_id, f"🟨 {p['name']} keluar/pindah browser (QUITTER).")
+        await mark_player_quit(code, client_id, f"🟨 {p['name']} meninggalkan tab/browser (QUITTER).")
     return {"ok": True}
 
 
@@ -1024,6 +1040,21 @@ async def websocket_endpoint(websocket: WebSocket, client_id: str):
                 await websocket.send_text(json.dumps({"type": "pong"}))
                 continue
 
+            if event == "tab_visibility":
+                if role == "player" and current_room and current_room in rooms:
+                    p = rooms[current_room]["players"].get(client_id)
+                    if p and not p.get("is_bot"):
+                        is_hidden = bool(data.get("hidden", False))
+                        p["tab_hidden"] = is_hidden
+                        p["last_seen"] = time.time()
+                        if is_hidden and room_is_match_starting_or_active(rooms[current_room]) and not rooms[current_room].get("active"):
+                            await mark_player_quit(
+                                current_room,
+                                client_id,
+                                f"🟨 {p['name']} meninggalkan tab saat match dimulai (QUITTER).",
+                            )
+                continue
+
             if event == "player_away":
                 if role == "player" and current_room and current_room in rooms:
                     p = rooms[current_room]["players"].get(client_id)
@@ -1031,7 +1062,7 @@ async def websocket_endpoint(websocket: WebSocket, client_id: str):
                         await mark_player_quit(
                             current_room,
                             client_id,
-                            f"🟨 {p['name']} pindah browser/tab (QUITTER).",
+                            f"🟨 {p['name']} meninggalkan tab/browser (QUITTER).",
                         )
                 continue
 
@@ -1075,6 +1106,7 @@ async def websocket_endpoint(websocket: WebSocket, client_id: str):
                                 "is_bot": False,
                                 "connected": True,
                                 "quitter": False,
+                                "tab_hidden": False,
                                 "name": host_username,
                                 "alive": True,
                                 "score": 0,
@@ -1140,6 +1172,7 @@ async def websocket_endpoint(websocket: WebSocket, client_id: str):
                     "is_bot": True,
                     "connected": True,
                     "quitter": False,
+                    "tab_hidden": False,
                     "name": bot_name,
                     "alive": True,
                     "score": 0,
@@ -1187,6 +1220,19 @@ async def websocket_endpoint(websocket: WebSocket, client_id: str):
                 room = rooms[current_room]
                 if not is_room_controller(room, client_id):
                     continue
+
+                for pid, p in list(room["players"].items()):
+                    if not p.get("is_bot") and (
+                        not p.get("connected", True)
+                        or p.get("quitter", False)
+                        or p.get("tab_hidden", False)
+                    ):
+                        p["quitter"] = True
+                        p["alive"] = False
+                        await broadcast_to_room(current_room, {
+                            "type": "attack_log",
+                            "msg": f"🟨 {p['name']} belum kembali ke tab saat match dimulai (QUITTER).",
+                        })
 
                 active_participants = [
                     pid for pid, p in room["players"].items()
@@ -1284,6 +1330,7 @@ async def websocket_endpoint(websocket: WebSocket, client_id: str):
                         "is_bot": False,
                         "connected": True,
                         "quitter": False,
+                        "tab_hidden": False,
                         "name": username,
                         "alive": not is_mid_game,
                         "score": 0,
@@ -1323,7 +1370,7 @@ async def websocket_endpoint(websocket: WebSocket, client_id: str):
             elif event == "player_quit":
                 if role == "player" and current_room and current_room in rooms:
                     p = rooms[current_room]["players"].get(client_id)
-                    msg = f"🟨 {p['name']} keluar/pindah browser (QUITTER)." if p else None
+                    msg = f"🟨 {p['name']} keluar/pindah tab (QUITTER)." if p else None
                     await mark_player_quit(current_room, client_id, msg)
 
             elif event == "use_item":
@@ -1455,6 +1502,7 @@ async def check_winner(room_code: str):
         await broadcast_to_room(room_code, {
             "type": "match_finished",
             "winner": winner["name"],
+            "winner_id": winner_id,
             "ko": winner["ko"],
             "score": winner["score"],
             "podium": podium,
@@ -1492,6 +1540,7 @@ async def check_winner(room_code: str):
         await broadcast_to_room(room_code, {
             "type": "match_finished",
             "winner": winner_name,
+            "winner_id": best_pid,
             "ko": ranked[0]["ko"] if ranked else 0,
             "score": ranked[0]["score"] if ranked else 0,
             "podium": podium,
